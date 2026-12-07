@@ -11,4 +11,4 @@ RUN uv sync --locked
 
 COPY . /app
 
-CMD [ "uv", "run", "main.py" ]
+CMD [ "uv", "run", "start" ]

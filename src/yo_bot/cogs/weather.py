@@ -1,88 +1,88 @@
-import openmeteo_requests
-import requests_cache
-from retry_requests import retry
+import datetime
+from zoneinfo import ZoneInfo
 
-from yo_bot.env import get_latitude, get_longitude
+from discord import Embed
+from discord.ext import commands, tasks
 
-cache_session = requests_cache.CachedSession(".cache", expire_after=3600)
-retry_session = retry(cache_session, retries=5, backoff_factor=0.2)
-openmeteo = openmeteo_requests.Client(session=retry_session)  # pyright: ignore[reportArgumentType]
+from yo_bot.utils.env import (
+    get_channel_id,
+    get_timezone,
+    get_weather_schedule_hour,
+    get_weather_schedule_minute,
+)
+from yo_bot.utils.open_mateo import get_current_weather
 
-
-url = "https://api.open-meteo.com/v1/forecast"
-params = {
-    "latitude": get_latitude(),
-    "longitude": get_longitude(),
-    "current": [
-        "temperature_2m",
-        "relative_humidity_2m",
-        "apparent_temperature",
-        "precipitation",
-        "wind_speed_10m",
-        "weather_code",
-        "is_day",
-    ],
-    "timezone": "America/New_York",
-    "wind_speed_unit": "mph",
-    "temperature_unit": "fahrenheit",
-    "precipitation_unit": "inch",
-}
+weather_time = datetime.time(
+    hour=get_weather_schedule_hour(),
+    minute=get_weather_schedule_minute(),
+    tzinfo=ZoneInfo(get_timezone()),
+)
 
 
-def get_weather_emoji(code, is_day):
-    if code in (13, 17, 29) or 95 <= code <= 99:
-        return "⛈️", 0x006BB6
+class WeatherCog(commands.Cog):
+    def __init__(self, bot):
+        self.bot = bot
+        self.send_daily_weather.start()
 
-    if 4 <= code <= 12 or code == 28 or 30 <= code <= 35 or 40 <= code <= 49:
-        return "🌫️", 0xE3E3E3
+    async def cog_unload(self):
+        self.send_daily_weather.cancel()
 
-    if (
-        code in (22, 23, 26, 93, 94)
-        or 36 <= code <= 39
-        or 68 <= code <= 79
-        or 83 <= code <= 86
-    ):
-        return "🌨️", 0
+    @commands.command("weather")
+    async def send_current_weather(self, _):
+        channel = self.bot.get_channel(get_channel_id())
+        await channel.send(embed=self.build_current_weather_embed())
 
-    if (
-        code in (14, 15, 16, 20, 21, 24, 25, 27)
-        or 50 <= code <= 67
-        or 80 <= code <= 82
-        or 87 <= code <= 92
-    ):
-        return "🌧️", 0x006BB6
+    @tasks.loop(time=weather_time)
+    async def send_daily_weather(self):
+        channel = self.bot.get_channel(get_channel_id())
+        await channel.send(embed=self.build_current_weather_embed())
 
-    if not is_day and code in (0, 1, 2):
-        return "🌙", 0x6F3C96
-    if code in (0, 1):
-        return "☀️", 0xF2BB50
-    if code == 2:
-        return "🌤️", 0xF2BB50
-    return "☁️", 0xE3E3E3
+    def build_current_weather_embed(self):
+        current = get_current_weather()
+        code = current["code"]
+        emoji, color = self.get_weather_emoji(code, current["is_day"])
+        temp = current["temp"]
+        feels = current["feels"]
+        precip = current["precip"]
+        wind = current["wind"]
+        humidity = current["humidity"]
+        e = Embed(
+            title=f"{emoji}  |  {temp}°F",
+            description=f"Feels like {feels}°F",
+            color=color,
+        )
+        e.add_field(name="Precip.", value=f"{precip}%")
+        e.add_field(name="Wind", value=f"{wind} mph")
+        e.add_field(name="Humidity", value=f"{humidity}%")
+        return e
 
+    def get_weather_emoji(self, code, is_day):
+        if code in (13, 17, 29) or 95 <= code <= 99:
+            return "⛈️", 0x006BB6
 
-def get_current_weather():
-    responses = openmeteo.weather_api(url, params=params)
-    response = responses[0]
+        if 4 <= code <= 12 or code == 28 or 30 <= code <= 35 or 40 <= code <= 49:
+            return "🌫️", 0xE3E3E3
 
-    current = response.Current()
-    if current == None:
-        return {}
+        if (
+            code in (22, 23, 26, 93, 94)
+            or 36 <= code <= 39
+            or 68 <= code <= 79
+            or 83 <= code <= 86
+        ):
+            return "🌨️", 0
 
-    temp = current.Variables(0)
-    humidity = current.Variables(1)
-    feels = current.Variables(2)
-    precip = current.Variables(3)
-    wind = current.Variables(4)
-    code = current.Variables(5)
-    is_day = current.Variables(6)
+        if (
+            code in (14, 15, 16, 20, 21, 24, 25, 27)
+            or 50 <= code <= 67
+            or 80 <= code <= 82
+            or 87 <= code <= 92
+        ):
+            return "🌧️", 0x006BB6
 
-    return {
-        "code": code.Value() if code else 0,
-        "feels": round(feels.Value()) if feels else 0,
-        "humidity": round(humidity.Value()) if humidity else 0,
-        "precip": round(precip.Value()) if precip else 0,
-        "temp": round(temp.Value()) if temp else 0,
-        "wind": round(wind.Value()) if wind else 0,
-        "is_day": is_day if is_day else 0,
-    }
+        if not is_day and code in (0, 1, 2):
+            return "🌙", 0x6F3C96
+        if code in (0, 1):
+            return "☀️", 0xF2BB50
+        if code == 2:
+            return "🌤️", 0xF2BB50
+        return "☁️", 0xE3E3E3

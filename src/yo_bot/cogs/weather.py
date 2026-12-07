@@ -2,16 +2,17 @@ import openmeteo_requests
 import requests_cache
 from retry_requests import retry
 
-from env import LATITUDE, LONGITUDE
+from yo_bot.env import get_latitude, get_longitude
 
 cache_session = requests_cache.CachedSession(".cache", expire_after=3600)
 retry_session = retry(cache_session, retries=5, backoff_factor=0.2)
-openmeteo = openmeteo_requests.Client(session=retry_session)
+openmeteo = openmeteo_requests.Client(session=retry_session)  # pyright: ignore[reportArgumentType]
+
 
 url = "https://api.open-meteo.com/v1/forecast"
 params = {
-    "latitude": LATITUDE,
-    "longitude": LONGITUDE,
+    "latitude": get_latitude(),
+    "longitude": get_longitude(),
     "current": [
         "temperature_2m",
         "relative_humidity_2m",
@@ -62,24 +63,26 @@ def get_weather_emoji(code, is_day):
 
 def get_current_weather():
     responses = openmeteo.weather_api(url, params=params)
-
     response = responses[0]
 
     current = response.Current()
-    current_temperature_2m = current.Variables(0).Value()
-    current_relative_humidity_2m = current.Variables(1).Value()
-    current_apparent_temperature = current.Variables(2).Value()
-    current_precipitation = current.Variables(3).Value()
-    current_wind_speed_10m = current.Variables(4).Value()
-    current_weather_code = current.Variables(5).Value()
-    current_is_day = current.Variables(6).Value()
+    if current == None:
+        return {}
+
+    temp = current.Variables(0)
+    humidity = current.Variables(1)
+    feels = current.Variables(2)
+    precip = current.Variables(3)
+    wind = current.Variables(4)
+    code = current.Variables(5)
+    is_day = current.Variables(6)
 
     return {
-        "code": current_weather_code,
-        "feels": round(current_apparent_temperature),
-        "humidity": round(current_relative_humidity_2m),
-        "precip": round(current_precipitation),
-        "temp": round(current_temperature_2m),
-        "wind": round(current_wind_speed_10m),
-        "is_day": current_is_day,
+        "code": code.Value() if code else 0,
+        "feels": round(feels.Value()) if feels else 0,
+        "humidity": round(humidity.Value()) if humidity else 0,
+        "precip": round(precip.Value()) if precip else 0,
+        "temp": round(temp.Value()) if temp else 0,
+        "wind": round(wind.Value()) if wind else 0,
+        "is_day": is_day if is_day else 0,
     }

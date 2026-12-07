@@ -5,31 +5,33 @@ from zoneinfo import ZoneInfo
 from discord import Embed
 from discord.ext import commands, tasks
 
-from env import (
-    CHANNEL_ID,
-    NO_EMOJI,
-    TZ_IDENTIFIER,
-    WEATHER_SCHEDULE_HOUR,
-    WEATHER_SCHEDULE_MINUTE,
-    YO_EMOJI,
-    YO_SCHEDULE_HOUR,
-    YO_SCHEDULE_MINUTE,
+from yo_bot.cogs.weather import get_current_weather, get_weather_emoji
+from yo_bot.env import (
+    get_channel_id,
+    get_no_emoji,
+    get_timezone,
+    get_weather_schedule_hour,
+    get_weather_schedule_minute,
+    get_yo_emoji,
+    get_yo_schedule_hour,
+    get_yo_schedule_minute,
 )
-from weather import get_current_weather, get_weather_emoji
 
 yo_time = datetime.time(
-    hour=YO_SCHEDULE_HOUR, minute=YO_SCHEDULE_MINUTE, tzinfo=ZoneInfo(TZ_IDENTIFIER)
+    hour=get_yo_schedule_hour(),
+    minute=get_yo_schedule_minute(),
+    tzinfo=ZoneInfo(get_timezone()),
 )
 
 weather_time = datetime.time(
-    hour=WEATHER_SCHEDULE_HOUR,
-    minute=WEATHER_SCHEDULE_MINUTE,
-    tzinfo=ZoneInfo(TZ_IDENTIFIER),
+    hour=get_weather_schedule_hour(),
+    minute=get_weather_schedule_minute(),
+    tzinfo=ZoneInfo(get_timezone()),
 )
 
 
-def check_reaction(reaction, user):
-    return str(reaction.emoji) in [YO_EMOJI, NO_EMOJI]
+def check_reaction(reaction):
+    return str(reaction.emoji) in [get_yo_emoji(), get_no_emoji()]
 
 
 class ScheduleCog(commands.Cog):
@@ -38,18 +40,18 @@ class ScheduleCog(commands.Cog):
         self.say_yo.start()
         self.send_daily_weather.start()
 
-    def cog_unload(self):
+    async def cog_unload(self):
         self.say_yo.cancel()
         self.send_daily_weather.cancel()
 
     @commands.command("weather")
-    async def send_current_weather(self, ctx):
-        channel = self.bot.get_channel(CHANNEL_ID)
+    async def send_current_weather(self, _):
+        channel = self.bot.get_channel(get_channel_id())
         await channel.send(embed=self.build_current_weather_embed())
 
     @tasks.loop(time=weather_time)
     async def send_daily_weather(self):
-        channel = self.bot.get_channel(CHANNEL_ID)
+        channel = self.bot.get_channel(get_channel_id())
         await channel.send(embed=self.build_current_weather_embed())
 
     def build_current_weather_embed(self):
@@ -73,11 +75,11 @@ class ScheduleCog(commands.Cog):
 
     @tasks.loop(time=yo_time)
     async def say_yo(self):
-        channel = self.bot.get_channel(CHANNEL_ID)
+        channel = self.bot.get_channel(get_channel_id())
 
         message = await channel.send(embed=Embed(title="Yo or No?", color=0x006BB6))
-        await message.add_reaction(YO_EMOJI)
-        await message.add_reaction(NO_EMOJI)
+        await message.add_reaction(get_yo_emoji())
+        await message.add_reaction(get_no_emoji())
 
         reacted_users = set()
         while True:
@@ -86,7 +88,10 @@ class ScheduleCog(commands.Cog):
                     "reaction_add", check=check_reaction, timeout=5400.0
                 )
 
-                if str(reaction.emoji) == NO_EMOJI or str(reaction.emoji) == YO_EMOJI:
+                if (
+                    str(reaction.emoji) == get_no_emoji()
+                    or str(reaction.emoji) == get_yo_emoji()
+                ):
                     await channel.send("**%s:** %s" % (user, str(reaction.emoji)))
                     reacted_users.add(user)
 

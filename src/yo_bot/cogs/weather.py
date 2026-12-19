@@ -1,7 +1,9 @@
 import datetime
+from typing import cast, override
 from zoneinfo import ZoneInfo
 
 from discord import Embed
+from discord.abc import Messageable
 from discord.ext import commands, tasks
 
 from yo_bot.utils.env import (
@@ -10,9 +12,9 @@ from yo_bot.utils.env import (
     get_weather_schedule_hour,
     get_weather_schedule_minute,
 )
-from yo_bot.utils.open_mateo import get_current_weather
+from yo_bot.utils.open_mateo import get_weather
 
-weather_time = datetime.time(
+weather_time: datetime.time = datetime.time(
     hour=get_weather_schedule_hour(),
     minute=get_weather_schedule_minute(),
     tzinfo=ZoneInfo(get_timezone()),
@@ -20,25 +22,29 @@ weather_time = datetime.time(
 
 
 class WeatherCog(commands.Cog):
-    def __init__(self, bot):
-        self.bot = bot
-        self.send_daily_weather.start()
+    def __init__(self, bot: commands.Bot) -> None:
+        self.bot: commands.Bot = bot
+        _ = self.send_daily_weather.start()
 
-    async def cog_unload(self):
+    @override
+    async def cog_unload(self) -> None:
         self.send_daily_weather.cancel()
 
     @commands.command("weather")
-    async def send_current_weather(self, _):
-        channel = self.bot.get_channel(get_channel_id())
-        await channel.send(embed=self.build_current_weather_embed())
+    async def send_weather(self, _: commands.Context[commands.Bot]) -> None:
+        channel = cast(Messageable, self.bot.get_channel(get_channel_id()))
+        _ = await channel.send(embed=self.build_weather_embed())
 
     @tasks.loop(time=weather_time)
-    async def send_daily_weather(self):
-        channel = self.bot.get_channel(get_channel_id())
-        await channel.send(embed=self.build_current_weather_embed())
+    async def send_daily_weather(self) -> None:
+        channel = cast(Messageable, self.bot.get_channel(get_channel_id()))
+        _ = await channel.send(embed=self.build_weather_embed())
 
-    def build_current_weather_embed(self):
-        current = get_current_weather()
+    def build_weather_embed(self) -> Embed:
+        weather = get_weather()
+        current = weather["current"]
+        daily = weather["daily"]
+
         code = current["code"]
         emoji, color = self.get_weather_emoji(code, current["is_day"])
         temp = current["temp"]
@@ -46,17 +52,38 @@ class WeatherCog(commands.Cog):
         precip = current["precip"]
         wind = current["wind"]
         humidity = current["humidity"]
+
         e = Embed(
             title=f"{emoji}  |  {temp}°F",
             description=f"Feels like {feels}°F",
             color=color,
         )
-        e.add_field(name="Precip.", value=f"{precip}%")
-        e.add_field(name="Wind", value=f"{wind} mph")
-        e.add_field(name="Humidity", value=f"{humidity}%")
+
+        _ = e.add_field(name="Precip.", value=f"{precip}%")
+        _ = e.add_field(name="Wind", value=f"{wind} mph")
+        _ = e.add_field(name="humidity", value=f"{humidity}%")
+
+        daily = weather["daily"]
+        today = datetime.datetime.now(ZoneInfo(get_timezone())).date()
+        forecast: list[str] = []
+
+        for i, entry in enumerate(daily.values()):
+            day_name = (today + datetime.timedelta(days=i)).strftime("%a")
+            day_emoji, _ = self.get_weather_emoji(entry["code"], is_day=True)
+            line = f"{day_name} {day_emoji} {entry['high']:>3}° /{entry['low']:>3}°"
+            if entry["precip"] > 10:
+                line += f"  💧{entry['precip']}%"
+            forecast.append(line)
+
+        _ = e.add_field(
+            name="Forecast",
+            value="```\n" + "\n".join(forecast) + "\n```",
+            inline=False,
+        )
+
         return e
 
-    def get_weather_emoji(self, code, is_day):
+    def get_weather_emoji(self, code: int, is_day: bool) -> tuple[str, int]:
         if code in (13, 17, 29) or 95 <= code <= 99:
             return "⛈️", 0x006BB6
 
@@ -69,7 +96,7 @@ class WeatherCog(commands.Cog):
             or 68 <= code <= 79
             or 83 <= code <= 86
         ):
-            return "🌨️", 0
+            return "🌨️", 0xFFFFFF
 
         if (
             code in (14, 15, 16, 20, 21, 24, 25, 27)

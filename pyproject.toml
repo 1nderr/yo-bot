@@ -2,7 +2,6 @@
 name = "yo-bot"
 version = "0.1.0"
 description = "A Discord bot that posts a daily poll on whether the boys are getting on"
-readme = "README.md"
 authors = [
     { name = "1nder", email = "20195347+1nderr@users.noreply.github.com" }
 ]

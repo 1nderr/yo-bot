@@ -7,8 +7,10 @@ ENV UV_NO_DEV=1
 
 COPY pyproject.toml uv.lock .python-version ./
 
-RUN uv sync --locked
+RUN uv sync --locked --no-install-project
 
 COPY . /app
+
+RUN uv sync --locked
 
 CMD [ "uv", "run", "start" ]

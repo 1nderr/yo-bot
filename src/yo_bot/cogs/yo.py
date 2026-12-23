@@ -21,7 +21,7 @@ yo_time = datetime.time(
 )
 
 
-def check_reaction(reaction):
+def check_reaction(reaction, user) -> bool:
     return str(reaction.emoji) in [get_yo_emoji(), get_no_emoji()]
 
 
